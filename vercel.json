@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "rewrites": [
+    { "source": "/api/player/load", "destination": "/api/load" },
+    { "source": "/api/proxy/media", "destination": "/api/proxy" },
+    { "source": "/api/proxy/image", "destination": "/api/proxy" },
+    { "source": "/(.*)", "destination": "/public/$1" }
+  ]
+}

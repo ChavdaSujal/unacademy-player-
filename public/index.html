@@ -1,0 +1,1073 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Video Player</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', -apple-system, sans-serif;
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body, html {
+            background-color: #000;
+            color: #fff;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            margin: 0;
+            padding: 0;
+            position: fixed;
+        }
+
+        .player-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            background: #000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+
+        #canvasWrapper {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #000;
+        }
+
+        #boardCanvas {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            background: #000;
+            display: block;
+        }
+
+        /* Educator Webcam (Responsive for Desktop & Mobile) */
+        .teacher-cam {
+            position: absolute;
+            top: 14px;
+            right: 14px;
+            width: clamp(120px, 22vw, 280px);
+            aspect-ratio: 16 / 9;
+            background: #000;
+            border-radius: 6px;
+            border: 1.5px solid rgba(255, 255, 255, 0.25);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.85);
+            overflow: hidden;
+            z-index: 30;
+            transition: width 0.2s, transform 0.2s;
+        }
+
+        .teacher-cam video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        /* Gesture Double-Tap Overlay Indicator */
+        .gesture-indicator {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0, 0, 0, 0.65);
+            backdrop-filter: blur(4px);
+            color: #fff;
+            padding: 14px 20px;
+            border-radius: 50%;
+            width: 80px;
+            height: 80px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            z-index: 60;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s, transform 0.2s;
+        }
+
+        .gesture-indicator.left {
+            left: 12%;
+        }
+
+        .gesture-indicator.right {
+            right: 12%;
+        }
+
+        .gesture-indicator.active {
+            opacity: 1;
+            transform: translateY(-50%) scale(1.1);
+        }
+
+        /* Bottom Controls Bar */
+        .bottom-controls {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: linear-gradient(to top, rgba(0, 0, 0, 0.45) 0%, transparent 100%);
+            padding: 24px 24px 16px 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            z-index: 50;
+            opacity: 1;
+            transition: opacity 0.25s;
+        }
+
+        .player-container.idle .bottom-controls {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* Scrubber Timeline Bar */
+        .scrubber-wrap {
+            position: relative;
+            width: 100%;
+            padding: 10px 0;
+            cursor: pointer;
+            filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.8));
+            touch-action: none;
+        }
+
+        .scrubber-track {
+            position: relative;
+            width: 100%;
+            height: 5px;
+            background: rgba(255, 255, 255, 0.35);
+            border-radius: 3px;
+            transition: height 0.12s;
+        }
+
+        .scrubber-wrap:hover .scrubber-track,
+        .scrubber-wrap.active .scrubber-track {
+            height: 8px;
+        }
+
+        .scrubber-fill {
+            position: absolute;
+            left: 0;
+            top: 0;
+            height: 100%;
+            width: 0%;
+            background: #ffffff;
+            border-radius: 3px;
+        }
+
+        .scrubber-thumb {
+            position: absolute;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            width: 15px;
+            height: 15px;
+            background: #ffffff;
+            border-radius: 50%;
+            box-shadow: 0 0 8px rgba(0, 0, 0, 0.8);
+            opacity: 1;
+            transition: transform 0.1s;
+        }
+
+        .scrubber-wrap:hover .scrubber-thumb,
+        .scrubber-wrap.active .scrubber-thumb {
+            transform: translate(-50%, -50%) scale(1.25);
+        }
+
+        /* Hover Tooltip */
+        .hover-tooltip {
+            position: absolute;
+            bottom: 26px;
+            transform: translateX(-50%);
+            background: #ffffff;
+            color: #000000;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.82rem;
+            font-weight: 700;
+            padding: 3px 9px;
+            border-radius: 4px;
+            pointer-events: none;
+            display: none;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+            white-space: nowrap;
+        }
+
+        .hover-tooltip::after {
+            content: '';
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            border-width: 5px;
+            border-style: solid;
+            border-color: #ffffff transparent transparent transparent;
+        }
+
+        /* Controls Bottom Row */
+        .controls-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .ctrl-left, .ctrl-right {
+            display: flex;
+            align-items: center;
+            gap: 18px;
+        }
+
+        /* Control Buttons */
+        .btn-ctrl {
+            background: none;
+            border: none;
+            color: #ffffff;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 4px;
+            opacity: 0.95;
+            filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.95));
+            transition: opacity 0.15s, transform 0.1s;
+            min-width: 36px;
+            min-height: 36px;
+        }
+
+        .btn-ctrl:hover {
+            opacity: 1;
+            transform: scale(1.12);
+        }
+
+        .time-text {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.92rem;
+            font-weight: 600;
+            color: #ffffff;
+            letter-spacing: 0.5px;
+            margin-left: 2px;
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
+            white-space: nowrap;
+        }
+
+        /* Vertical Volume Slider */
+        .volume-wrap {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+
+        .volume-slider-popup {
+            position: absolute;
+            bottom: 42px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 32px;
+            height: 105px;
+            background: rgba(20, 20, 20, 0.95);
+            backdrop-filter: blur(10px);
+            border-radius: 16px;
+            padding: 14px 0;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.7);
+        }
+
+        .volume-wrap:hover .volume-slider-popup,
+        .volume-slider-popup.active {
+            display: flex;
+        }
+
+        .volume-track {
+            position: relative;
+            width: 5px;
+            height: 76px;
+            background: rgba(255, 255, 255, 0.35);
+            border-radius: 3px;
+            cursor: pointer;
+        }
+
+        .volume-fill {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #ffffff;
+            border-radius: 3px;
+        }
+
+        .volume-dot {
+            position: absolute;
+            left: 50%;
+            transform: translate(-50%, 50%);
+            bottom: 100%;
+            width: 12px;
+            height: 12px;
+            background: #ffffff;
+            border-radius: 50%;
+        }
+
+        /* Settings Menu Popup */
+        .settings-menu {
+            position: absolute;
+            bottom: 74px;
+            right: 24px;
+            width: 215px;
+            background: rgba(22, 24, 29, 0.98);
+            backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 10px;
+            padding: 12px 0;
+            display: none;
+            flex-direction: column;
+            box-shadow: 0 10px 36px rgba(0, 0, 0, 0.9);
+            z-index: 100;
+        }
+
+        .settings-menu.open {
+            display: flex;
+        }
+
+        .menu-heading {
+            font-size: 0.76rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: #8c93a4;
+            padding: 8px 20px 4px 20px;
+            letter-spacing: 0.5px;
+        }
+
+        .menu-row {
+            display: flex;
+            align-items: center;
+            padding: 8px 20px;
+            font-size: 0.92rem;
+            font-weight: 600;
+            color: #f1f5f9;
+            cursor: pointer;
+            transition: background 0.12s;
+        }
+
+        .menu-row:hover, .menu-row:active {
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .menu-row.active {
+            color: #38bdf8;
+        }
+
+        .menu-sep {
+            height: 1px;
+            background: rgba(255, 255, 255, 0.1);
+            margin: 8px 0;
+        }
+
+        /* Loader */
+        .loader-screen {
+            position: absolute;
+            inset: 0;
+            background: #000000;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            z-index: 100;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3.5px solid rgba(255, 255, 255, 0.2);
+            border-top-color: #ffffff;
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* --- Mobile Specific Optimizations --- */
+        @media (max-width: 768px) {
+            .bottom-controls {
+                padding: 16px 14px 12px 14px;
+                gap: 8px;
+            }
+
+            .ctrl-left, .ctrl-right {
+                gap: 10px;
+            }
+
+            .btn-ctrl {
+                min-width: 32px;
+                min-height: 32px;
+                padding: 2px;
+            }
+
+            .btn-ctrl svg {
+                width: 24px;
+                height: 24px;
+            }
+
+            .time-text {
+                font-size: 0.78rem;
+            }
+
+            .settings-menu {
+                right: 12px;
+                bottom: 60px;
+                width: 190px;
+            }
+
+            .volume-wrap {
+                display: none; /* Mobile handles volume with physical hardware buttons */
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="player-container" id="playerContainer">
+        
+        <!-- Whiteboard Canvas -->
+        <div id="canvasWrapper">
+            <canvas id="boardCanvas" width="1280" height="720"></canvas>
+        </div>
+
+        <!-- Educator Webcam (Top Right) -->
+        <div class="teacher-cam" id="teacherCam">
+            <video id="teacherVideo" playsinline preload="auto"></video>
+        </div>
+
+        <!-- Mobile Double-Tap Visual Feedback -->
+        <div class="gesture-indicator left" id="gestureLeft">↺ 10s</div>
+        <div class="gesture-indicator right" id="gestureRight">↻ 10s</div>
+
+        <!-- Settings Menu Popup -->
+        <div class="settings-menu" id="settingsMenu">
+            <div class="menu-heading">PLAYBACK SPEED</div>
+            <div class="menu-row" onclick="setSpeed(0.5, this)">0.5x</div>
+            <div class="menu-row" onclick="setSpeed(0.75, this)">0.75x</div>
+            <div class="menu-row active" onclick="setSpeed(1.0, this)">• Normal (1.0x)</div>
+            <div class="menu-row" onclick="setSpeed(1.25, this)">1.25x</div>
+            <div class="menu-row" onclick="setSpeed(1.5, this)">1.5x</div>
+            <div class="menu-row" onclick="setSpeed(2.0, this)">2.0x</div>
+            
+            <div class="menu-sep"></div>
+            
+            <div class="menu-heading">QUALITY</div>
+            <div class="menu-row active">• Auto (1080p FHD)</div>
+            <div class="menu-row">720p HD</div>
+            <div class="menu-row">360p SD</div>
+        </div>
+
+        <!-- Bottom Controls Bar -->
+        <div class="bottom-controls" id="bottomControls">
+            
+            <!-- Scrubber Timeline with Hover Tooltip -->
+            <div class="scrubber-wrap" id="scrubberWrap">
+                <div class="hover-tooltip" id="hoverTooltip">00:00</div>
+                <div class="scrubber-track" id="scrubberTrack">
+                    <div class="scrubber-fill" id="scrubberFill"></div>
+                    <div class="scrubber-thumb" id="scrubberThumb"></div>
+                </div>
+            </div>
+
+            <div class="controls-row">
+                <!-- Left Controls -->
+                <div class="ctrl-left">
+                    <!-- Play / Pause Icon -->
+                    <button class="btn-ctrl" id="btnPlay" onclick="togglePlay()" title="Play / Pause (Space)">
+                        <svg id="iconPlay" viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                    </button>
+                    
+                    <!-- 10s Rewind Icon -->
+                    <button class="btn-ctrl" onclick="skipTime(-10)" title="Rewind 10s (←)">
+                        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter">
+                            <polyline points="7,4 3,8 7,12" stroke-linecap="round" stroke-linejoin="round" />
+                            <path d="M4 8h15v10h-3" />
+                            <text x="5" y="20" font-size="8.5" font-family="'Inter', sans-serif" font-weight="700" fill="currentColor" stroke="none">10</text>
+                        </svg>
+                    </button>
+
+                    <!-- 10s Forward Icon -->
+                    <button class="btn-ctrl" onclick="skipTime(10)" title="Forward 10s (→)">
+                        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter">
+                            <polyline points="17,4 21,8 17,12" stroke-linecap="round" stroke-linejoin="round" />
+                            <path d="M7 18h-3v-10h16" />
+                            <text x="9.5" y="20" font-size="8.5" font-family="'Inter', sans-serif" font-weight="700" fill="currentColor" stroke="none">10</text>
+                        </svg>
+                    </button>
+
+                    <!-- Volume (Desktop) -->
+                    <div class="volume-wrap">
+                        <div class="volume-slider-popup" id="volPopup">
+                            <div class="volume-track" id="volTrack">
+                                <div class="volume-fill" id="volFill"></div>
+                                <div class="volume-dot" id="volDot"></div>
+                            </div>
+                        </div>
+                        <button class="btn-ctrl" id="btnMute" onclick="toggleMute()" title="Mute (M)">
+                            <svg id="iconVolume" viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
+                                <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+                            </svg>
+                        </button>
+                    </div>
+
+                    <!-- Time Text (MM:SS / MM:SS) -->
+                    <div class="time-text" id="timeText">00:00 / 00:00</div>
+                </div>
+
+                <!-- Right Controls -->
+                <div class="ctrl-right">
+                    <!-- Settings Gear Icon -->
+                    <button class="btn-ctrl" id="btnSettings" onclick="toggleSettingsMenu(event)" title="Settings">
+                        <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
+                            <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+                        </svg>
+                    </button>
+
+                    <!-- Picture-in-Picture / Camera Toggle -->
+                    <button class="btn-ctrl" onclick="toggleWebcam()" title="Teacher Webcam PiP">
+                        <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
+                            <path d="M19 7h-8v6h8V7zm2-4H3c-1.1 0-2 .9-2 2v14c0 1.1.9 1.98 2 1.98h18c1.1 0 2-.88 2-1.98V5c0-1.1-.9-2-2-2zm0 16.01H3V4.98h18v14.03z"/>
+                        </svg>
+                    </button>
+
+                    <!-- Fullscreen Expand Icon -->
+                    <button class="btn-ctrl" onclick="toggleFullscreen()" title="Fullscreen (F)">
+                        <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
+                            <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Loader -->
+        <div class="loader-screen" id="loaderScreen">
+            <div class="spinner"></div>
+            <div id="loaderText" style="font-size:0.9rem; color:#cbd5e1;">Loading Class Video...</div>
+        </div>
+    </div>
+
+    <script>
+        let slides = {};
+        let slideChanges = [];
+        let strokesBySlide = {};
+        let laserPointers = [];
+        let slideImages = {};
+        let currentSlideId = 1;
+        let isScrubbing = false;
+        let isVolDragging = false;
+
+        const video = document.getElementById('teacherVideo');
+        const canvas = document.getElementById('boardCanvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+
+        const scrubberWrap = document.getElementById('scrubberWrap');
+        const scrubberFill = document.getElementById('scrubberFill');
+        const scrubberThumb = document.getElementById('scrubberThumb');
+        const hoverTooltip = document.getElementById('hoverTooltip');
+        const timeText = document.getElementById('timeText');
+        const btnPlay = document.getElementById('btnPlay');
+        const iconPlay = document.getElementById('iconPlay');
+        const loader = document.getElementById('loaderScreen');
+        const loaderText = document.getElementById('loaderText');
+        const playerContainer = document.getElementById('playerContainer');
+        const settingsMenu = document.getElementById('settingsMenu');
+
+        const volTrack = document.getElementById('volTrack');
+        const volFill = document.getElementById('volFill');
+        const volDot = document.getElementById('volDot');
+        const btnMute = document.getElementById('btnMute');
+        const iconVolume = document.getElementById('iconVolume');
+
+        const gestureLeft = document.getElementById('gestureLeft');
+        const gestureRight = document.getElementById('gestureRight');
+
+        let idleTimer = null;
+        function resetIdleTimer() {
+            playerContainer.classList.remove('idle');
+            clearTimeout(idleTimer);
+            idleTimer = setTimeout(() => {
+                if (!video.paused && !settingsMenu.classList.contains('open')) {
+                    playerContainer.classList.add('idle');
+                }
+            }, 3500);
+        }
+        window.addEventListener('mousemove', resetIdleTimer);
+        window.addEventListener('click', resetIdleTimer);
+
+        // Mobile Double-Tap & Single-Tap Gestures
+        let lastTapTime = 0;
+        let lastTapX = 0;
+        let singleTapTimeout = null;
+
+        playerContainer.addEventListener('touchstart', (e) => {
+            if (e.target.closest('#bottomControls') || e.target.closest('#settingsMenu') || e.target.closest('#teacherCam')) {
+                return;
+            }
+
+            const now = Date.now();
+            const touch = e.touches[0];
+            const touchX = touch.clientX;
+            const width = window.innerWidth;
+
+            if (now - lastTapTime < 300 && Math.abs(touchX - lastTapX) < 80) {
+                clearTimeout(singleTapTimeout);
+                if (touchX < width * 0.4) {
+                    skipTime(-10);
+                    showGesture(gestureLeft);
+                } else if (touchX > width * 0.6) {
+                    skipTime(10);
+                    showGesture(gestureRight);
+                }
+                lastTapTime = 0;
+            } else {
+                lastTapTime = now;
+                lastTapX = touchX;
+                singleTapTimeout = setTimeout(() => {
+                    if (playerContainer.classList.contains('idle')) {
+                        resetIdleTimer();
+                    } else {
+                        playerContainer.classList.add('idle');
+                    }
+                }, 300);
+            }
+        }, { passive: true });
+
+        function showGesture(elem) {
+            elem.classList.add('active');
+            setTimeout(() => elem.classList.remove('active'), 400);
+        }
+
+        function getTargetUrl() {
+            const params = new URLSearchParams(window.location.search);
+            return params.get('url') || params.get('v') || params.get('class') || 'https://uamedia.uacdn.net/lesson-raw/0JEXM60QWCA5ELVITVPL/output.webm';
+        }
+
+        async function init() {
+            const url = getTargetUrl();
+            loaderText.innerText = 'Connecting to Video Stream...';
+            loader.style.display = 'flex';
+
+            try {
+                const res = await fetch('/api/player/load', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || data.detail || 'Failed to load class');
+
+                slides = data.slides || {};
+                slideChanges = data.slide_changes || [];
+                strokesBySlide = data.strokes_by_slide || {};
+                laserPointers = data.laser_pointers || [];
+
+                preloadAllSlideImages();
+
+                video.src = data.stream_url;
+                video.load();
+
+                video.oncanplay = () => {
+                    loader.style.display = 'none';
+                    video.play().catch(() => {});
+                    updatePlayIcon();
+                };
+
+                loader.style.display = 'none';
+                video.play().catch(() => {});
+                renderBoard(0);
+            } catch (err) {
+                console.error(err);
+                alert('Error: ' + err.message);
+                loader.style.display = 'none';
+            }
+        }
+
+        function getSlideUrl(raw) {
+            if (!raw) return '';
+            const candidate = raw.includes('?') ? `${raw}&w=1280&fm=webp` : `${raw}?w=1280&fm=webp`;
+            return `/api/proxy/image?url=${encodeURIComponent(candidate)}`;
+        }
+
+        function preloadAllSlideImages() {
+            Object.values(slides).forEach(s => {
+                if (s.url && !slideImages[s.url]) {
+                    const img = new Image();
+                    img.crossOrigin = 'anonymous';
+                    img.src = getSlideUrl(s.url);
+                    img.onload = () => {
+                        slideImages[s.url] = img;
+                        renderBoard(video.currentTime * 1e6);
+                    };
+                }
+            });
+        }
+
+        function getActiveSlide(t_us) {
+            let active = 1;
+            for (let i = 0; i < slideChanges.length; i++) {
+                if (slideChanges[i].t_us <= t_us) {
+                    active = slideChanges[i].slide_id;
+                } else {
+                    break;
+                }
+            }
+            return active;
+        }
+
+        function getActivePointer(t_us) {
+            let low = 0, high = laserPointers.length - 1;
+            let best = null;
+            while (low <= high) {
+                let mid = (low + high) >> 1;
+                if (laserPointers[mid].t_us <= t_us) {
+                    best = laserPointers[mid];
+                    low = mid + 1;
+                } else {
+                    high = mid - 1;
+                }
+            }
+            if (best && (t_us - best.t_us) <= 1500000) {
+                return best;
+            }
+            return null;
+        }
+
+        function renderBoard(target_us) {
+            const activeSlide = getActiveSlide(target_us);
+            currentSlideId = activeSlide;
+
+            const W = canvas.width;
+            const H = canvas.height;
+
+            const slide = slides[activeSlide];
+            if (slide && slide.url && slideImages[slide.url]) {
+                ctx.drawImage(slideImages[slide.url], 0, 0, W, H);
+            } else {
+                ctx.fillStyle = '#000000';
+                ctx.fillRect(0, 0, W, H);
+            }
+
+            const slideStrokes = strokesBySlide[activeSlide] || [];
+
+            for (let pass = 0; pass < 2; pass++) {
+                for (let i = 0; i < slideStrokes.length; i++) {
+                    const strk = slideStrokes[i];
+                    if (strk.start_us > target_us) break;
+
+                    const isHigh = strk.mode === 'highlighter';
+                    const isErase = strk.mode === 'eraser';
+                    if (pass === 0 && !isHigh && !isErase) continue;
+                    if (pass === 1 && isHigh) continue;
+
+                    const pts = strk.pts;
+                    if (!pts || pts.length < 2) continue;
+
+                    let count = pts.length;
+                    if (strk.end_us > target_us && strk.end_us > strk.start_us) {
+                        const progress = (target_us - strk.start_us) / (strk.end_us - strk.start_us);
+                        count = Math.max(2, Math.min(pts.length, Math.floor(pts.length * progress)));
+                    }
+
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.moveTo(pts[0][0] * W, pts[0][1] * H);
+                    for (let p = 1; p < count; p++) {
+                        ctx.lineTo(pts[p][0] * W, pts[p][1] * H);
+                    }
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                    ctx.lineWidth = strk.width || 3.8;
+
+                    if (isErase) {
+                        ctx.globalCompositeOperation = 'destination-out';
+                        ctx.strokeStyle = '#000000';
+                    } else if (isHigh) {
+                        ctx.globalCompositeOperation = 'source-over';
+                        ctx.strokeStyle = hexToRgba(strk.color, 0.38);
+                    } else {
+                        ctx.globalCompositeOperation = 'source-over';
+                        ctx.strokeStyle = strk.color || '#2C3844';
+                    }
+
+                    ctx.stroke();
+                    ctx.restore();
+                }
+            }
+
+            const ptr = getActivePointer(target_us);
+            if (ptr) {
+                const ageSec = (target_us - ptr.t_us) / 1e6;
+                const alpha = ageSec <= 0.8 ? 1.0 : (1.0 - (ageSec - 0.8) / 0.7);
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(ptr.x * W, ptr.y * H, 5.5, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(255, 30, 30, ${alpha})`;
+                ctx.shadowColor = '#ff1111';
+                ctx.shadowBlur = 8;
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        function hexToRgba(hex, alpha) {
+            if (!hex) return `rgba(44, 56, 68, ${alpha})`;
+            let c = hex.replace('#', '');
+            if (c.length === 3) c = c.split('').map(x => x + x).join('');
+            const r = parseInt(c.substring(0, 2), 16) || 0;
+            const g = parseInt(c.substring(2, 4), 16) || 0;
+            const b = parseInt(c.substring(4, 6), 16) || 0;
+            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        }
+
+        function tick() {
+            if (!isScrubbing && !video.paused) {
+                const curUs = video.currentTime * 1e6;
+                renderBoard(curUs);
+                updateControlsUI();
+            }
+            requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+
+        function updatePlayIcon() {
+            if (video.paused) {
+                iconPlay.innerHTML = '<path d="M8 5v14l11-7z"/>';
+            } else {
+                iconPlay.innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>';
+            }
+        }
+
+        function togglePlay() {
+            if (video.paused) {
+                video.play();
+            } else {
+                video.pause();
+            }
+            updatePlayIcon();
+        }
+
+        function skipTime(delta) {
+            video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + delta));
+            renderBoard(video.currentTime * 1e6);
+            updateControlsUI();
+        }
+
+        function toggleMute() {
+            video.muted = !video.muted;
+            updateVolumeUI();
+        }
+
+        function updateVolumeUI() {
+            if (!volFill) return;
+            const v = video.muted ? 0 : video.volume;
+            volFill.style.height = (v * 100) + '%';
+            volDot.style.bottom = (v * 100) + '%';
+            if (v === 0) {
+                iconVolume.innerHTML = '<path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/>';
+            } else {
+                iconVolume.innerHTML = '<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>';
+            }
+        }
+
+        if (volTrack) {
+            volTrack.addEventListener('mousedown', (e) => {
+                isVolDragging = true;
+                setVolumeFromMouse(e);
+            });
+            window.addEventListener('mousemove', (e) => {
+                if (isVolDragging) setVolumeFromMouse(e);
+            });
+            window.addEventListener('mouseup', () => {
+                isVolDragging = false;
+            });
+        }
+
+        function setVolumeFromMouse(e) {
+            if (!volTrack) return;
+            const rect = volTrack.getBoundingClientRect();
+            const pos = Math.max(0, Math.min(1, (rect.bottom - e.clientY) / rect.height));
+            video.volume = pos;
+            video.muted = (pos === 0);
+            updateVolumeUI();
+        }
+
+        function toggleSettingsMenu(e) {
+            e.stopPropagation();
+            settingsMenu.classList.toggle('open');
+        }
+
+        window.addEventListener('click', (e) => {
+            if (!settingsMenu.contains(e.target) && e.target.id !== 'btnSettings') {
+                settingsMenu.classList.remove('open');
+            }
+        });
+
+        function setSpeed(v, el) {
+            video.playbackRate = parseFloat(v);
+            document.querySelectorAll('#settingsMenu .menu-row').forEach(item => {
+                if (item.innerText.includes('x')) {
+                    item.classList.remove('active');
+                    item.innerText = item.innerText.replace('• ', '');
+                }
+            });
+            if (el) {
+                el.classList.add('active');
+                el.innerText = '• ' + el.innerText;
+            }
+            settingsMenu.classList.remove('open');
+        }
+
+        function toggleWebcam() {
+            const cam = document.getElementById('teacherCam');
+            cam.style.display = cam.style.display === 'none' ? 'block' : 'none';
+        }
+
+        function toggleFullscreen() {
+            const elem = document.getElementById('playerContainer');
+            if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+                if (elem.requestFullscreen) {
+                    elem.requestFullscreen().catch(() => {});
+                } else if (elem.webkitRequestFullscreen) {
+                    elem.webkitRequestFullscreen();
+                } else if (video.webkitEnterFullscreen) {
+                    video.webkitEnterFullscreen();
+                }
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                } else if (document.webkitExitFullscreen) {
+                    document.webkitExitFullscreen();
+                }
+            }
+        }
+
+        function formatTime(s) {
+            if (isNaN(s) || s < 0) s = 0;
+            const m = Math.floor(s / 60);
+            const sec = Math.floor(s % 60);
+            return `${m < 10 ? '0' : ''}${m}:${sec < 10 ? '0' : ''}${sec}`;
+        }
+
+        function updateControlsUI() {
+            const cur = video.currentTime || 0;
+            const dur = video.duration || 0;
+            if (dur > 0) {
+                const pct = (cur / dur) * 100;
+                scrubberFill.style.width = pct + '%';
+                scrubberThumb.style.left = pct + '%';
+            }
+            timeText.innerText = `${formatTime(cur)} / ${formatTime(dur)}`;
+        }
+
+        function getEventClientX(e) {
+            return e.touches && e.touches.length > 0 ? e.touches[0].clientX : e.clientX;
+        }
+
+        function handleSeekEvent(e) {
+            const clientX = getEventClientX(e);
+            const rect = scrubberWrap.getBoundingClientRect();
+            const pos = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+            const dur = video.duration || 0;
+            video.currentTime = pos * dur;
+            scrubberFill.style.width = (pos * 100) + '%';
+            scrubberThumb.style.left = (pos * 100) + '%';
+            renderBoard(video.currentTime * 1e6);
+            timeText.innerText = `${formatTime(pos * dur)} / ${formatTime(dur)}`;
+        }
+
+        scrubberWrap.addEventListener('mousemove', (e) => {
+            const rect = scrubberWrap.getBoundingClientRect();
+            const pos = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            const dur = video.duration || 0;
+            const hoverSecs = pos * dur;
+            hoverTooltip.style.left = (pos * 100) + '%';
+            hoverTooltip.innerText = formatTime(hoverSecs);
+            hoverTooltip.style.display = 'block';
+            if (isScrubbing) handleSeekEvent(e);
+        });
+
+        scrubberWrap.addEventListener('mouseleave', () => {
+            if (!isScrubbing) hoverTooltip.style.display = 'none';
+        });
+
+        scrubberWrap.addEventListener('mousedown', (e) => {
+            isScrubbing = true;
+            scrubberWrap.classList.add('active');
+            handleSeekEvent(e);
+        });
+
+        scrubberWrap.addEventListener('touchstart', (e) => {
+            isScrubbing = true;
+            scrubberWrap.classList.add('active');
+            handleSeekEvent(e);
+        }, { passive: true });
+
+        window.addEventListener('touchmove', (e) => {
+            if (isScrubbing) handleSeekEvent(e);
+        }, { passive: true });
+
+        window.addEventListener('touchend', () => {
+            if (isScrubbing) {
+                isScrubbing = false;
+                scrubberWrap.classList.remove('active');
+                renderBoard(video.currentTime * 1e6);
+            }
+        });
+
+        window.addEventListener('mouseup', () => {
+            if (isScrubbing) {
+                isScrubbing = false;
+                scrubberWrap.classList.remove('active');
+                hoverTooltip.style.display = 'none';
+                renderBoard(video.currentTime * 1e6);
+            }
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.key === 'k') {
+                e.preventDefault();
+                togglePlay();
+            } else if (e.code === 'ArrowLeft' || e.key === 'j') {
+                e.preventDefault();
+                skipTime(-10);
+            } else if (e.code === 'ArrowRight' || e.key === 'l') {
+                e.preventDefault();
+                skipTime(10);
+            } else if (e.key === 'f') {
+                toggleFullscreen();
+            } else if (e.key === 'm') {
+                toggleMute();
+            }
+        });
+
+        window.addEventListener('DOMContentLoaded', () => {
+            init();
+            updateVolumeUI();
+        });
+    </script>
+</body>
+</html>
